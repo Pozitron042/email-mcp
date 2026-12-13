@@ -8,7 +8,7 @@
 
 An MCP (Model Context Protocol) server providing comprehensive email capabilities via IMAP and SMTP.
 
-Enables AI assistants to read, search, send, manage, schedule, and analyze emails across multiple accounts. Exposes 52 tools, 7 prompts, and 6 resources over the MCP protocol with OAuth2 support _(experimental)_, email scheduling, calendar extraction, analytics, provider-aware label management, real-time IMAP IDLE watcher with AI-powered triage, instant verification-code catching with clipboard copy, customizable presets and static rules, and a guided setup wizard.
+Enables AI assistants to read, search, send, manage, schedule, and analyze emails across multiple accounts. Exposes 53 tools, 7 prompts, and 6 resources over the MCP protocol with OAuth2 support _(experimental)_, email scheduling, calendar extraction, analytics, provider-aware label management, real-time IMAP IDLE watcher with AI-powered triage, instant verification-code catching with clipboard copy, customizable presets and static rules, and a guided setup wizard.
 
 Built on the MCP TypeScript SDK v2 (spec revision 2026-07-28), it serves over **stdio** for local clients or **Streamable HTTP** for networked access — existing stdio configurations keep working unchanged.
 
@@ -1111,9 +1111,9 @@ harmless copy → read-back → clear round-trip).
 
 ## API
 
-### Tools (52)
+### Tools (53)
 
-> **Structured output:** `list_emails`, `search_emails`, `get_email_status`, `list_mailboxes`, and `get_verification_code` also return machine-readable results (`outputSchema` + `structuredContent`) alongside the human-readable text, for clients that consume typed tool output.
+> **Structured output:** `list_emails`, `search_emails`, `get_email_headers`, `get_email_status`, `list_mailboxes`, and `get_verification_code` also return machine-readable results (`outputSchema` + `structuredContent`) alongside the human-readable text, for clients that consume typed tool output.
 
 #### Email bodies: HTML and other formats
 
@@ -1218,7 +1218,7 @@ Outbound HTML (`html: true`) is sent as `multipart/alternative` with a
 generated plain-text alternative. Forwards quote the original as converted
 text; pass `html: true` to `forward_email` to also carry the original HTML.
 
-#### Read (14)
+#### Read (15)
 
 | Tool | Description |
 |------|-------------|
@@ -1227,6 +1227,7 @@ text; pass `html: true` to `forward_email` to also carry the original HTML.
 | `list_emails` | Paginated email listing with date, sender, subject, and flag filters; marks bulk mail; optional body preview |
 | `get_email` | Read full email content with attachment metadata and bulk-mail classification (HTML converted to readable text by default) |
 | `get_emails` | Fetch full content of multiple emails in a single call (max 20); same bulk markers |
+| `get_email_headers` | Fetch the original header block by UID, including repeated and folded fields, without reading the body |
 | `get_email_status` | Get read/flag/label state of an email without fetching the body |
 | `search_emails` | Search by keyword across subject, sender, and body; same bulk markers and optional preview as `list_emails` |
 | `download_attachment` | Download an email attachment by filename or MIME part id, base64-encoded or (if configured) saved to the server's attachment download directory |
@@ -1236,6 +1237,34 @@ text; pass `html: true` to `forward_email` to also carry the original HTML.
 | `list_templates` | List available email templates |
 | `get_email_stats` | Email analytics — volume, top senders, daily trends |
 | `check_health` | Connection health, latency, quota, and IMAP capabilities |
+
+#### Original email headers
+
+Use `get_email_headers` with an account from `list_accounts` and the UID returned by
+`list_emails` or `search_emails` for the same mailbox. The mailbox defaults to `INBOX`.
+
+```json
+{
+  "name": "get_email_headers",
+  "arguments": { "account": "lab", "emailId": "42", "mailbox": "INBOX" }
+}
+```
+
+This read-only tool requests `BODY.PEEK[HEADER]` directly from IMAP even when the
+local mirror is enabled. It preserves the read flag and excludes the message body
+and attachments. It accepts a single UID. Invalid UIDs, missing mail and failed
+IMAP reads return an error without a partial header block.
+
+- `content[0].text` is the unparsed UTF-8 view. Field order, repeated fields such as
+  `Received`, line folding and encoded words are preserved. Invalid UTF-8 bytes
+  appear as replacement characters in this view.
+- `structuredContent` contains `id`, `mailbox`, `sizeBytes` and `headersBase64`.
+  Decode `headersBase64` to recover the exact bytes returned by the IMAP server,
+  including the final blank line when supplied. The tool applies no body length limit.
+
+Headers can contain private addresses, routing information and sender-controlled
+text. Treat them as untrusted data. This tool reports headers as stored and does
+not verify signatures or authenticate senders.
 
 #### Bulk-mail classification
 
@@ -1425,7 +1454,7 @@ src/
 │   ├── verification-catcher.service.ts — Instant OTP/magic-link catch on new mail
 │   ├── presets.ts         — Built-in hook presets (inbox-zero, gtd, priority-focus, etc.)
 │   └── event-bus.ts       — Typed EventEmitter for internal email events
-├── tools/                 — MCP tool definitions (52)
+├── tools/                 — MCP tool definitions (53)
 ├── prompts/               — MCP prompt definitions (7)
 ├── resources/             — MCP resource definitions (6)
 ├── safety/                — Audit trail and rate limiter
