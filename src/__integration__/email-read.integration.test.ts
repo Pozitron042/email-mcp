@@ -1,6 +1,7 @@
 import type { TestServices } from './helpers/index.js';
 import {
   buildTestAccount,
+  createMcpHarness,
   createTestServices,
   seedEmail,
   seedEmails,
@@ -94,6 +95,59 @@ describe('Email Read Operations', () => {
       expect(email.subject).toBeTruthy();
       expect(email.from).toBeDefined();
       expect(email.messageId).toBeTruthy();
+    });
+  });
+
+  describe('get_email_headers', () => {
+    it('returns just the original headers and preserves unread and read flags', async () => {
+      const { imapService, smtpService } = services;
+      const harness = await createMcpHarness(imapService, smtpService, 25);
+      try {
+        const subject = 'Header fixture';
+        await seedEmail({ subject, text: 'BODY_MUST_NOT_LEAK' });
+        await waitForDelivery();
+        const list = await imapService.listEmails(TEST_ACCOUNT_NAME, { pageSize: 50 });
+        const message = list.items.find((item) => item.subject === subject);
+        if (!message) throw new Error('Header fixture missing');
+        const args = { account: TEST_ACCOUNT_NAME, emailId: message.id };
+        const flags = () => imapService.getEmailFlags(args.account, args.emailId);
+
+        expect((await flags()).seen).toBe(false);
+        const result = await harness.call('get_email_headers', args);
+        expect(result.isError).toBe(false);
+        expect(result.text).toContain('Subject: Header fixture');
+        expect(result.text).not.toContain('BODY_MUST_NOT_LEAK');
+        expect(result.structured).toEqual({
+          id: message.id,
+          mailbox: 'INBOX',
+          sizeBytes: Buffer.byteLength(result.text),
+          headersBase64: Buffer.from(result.text).toString('base64'),
+        });
+        expect((await flags()).seen).toBe(false);
+
+        await imapService.setFlags(args.account, args.emailId, 'INBOX', 'read');
+        const read = await harness.call('get_email_headers', { ...args, mailbox: 'INBOX' });
+        expect(read).toEqual(result);
+        expect((await flags()).seen).toBe(true);
+      } finally {
+        await harness.close();
+      }
+    });
+
+    it('rejects UID ranges and reports missing messages without returning headers', async () => {
+      const harness = await createMcpHarness(services.imapService, services.smtpService, 25);
+      try {
+        for (const emailId of ['1:*', '99999999']) {
+          const result = await harness.call('get_email_headers', {
+            account: TEST_ACCOUNT_NAME,
+            emailId,
+          });
+          expect(result.isError).toBe(true);
+          expect(result.structured).toBeUndefined();
+        }
+      } finally {
+        await harness.close();
+      }
     });
   });
 

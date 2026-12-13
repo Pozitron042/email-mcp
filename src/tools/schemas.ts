@@ -99,6 +99,13 @@ export const verificationOutputSchema = z.object({
   hint: z.string().optional(),
 });
 
+export const emailHeadersOutputSchema = z.object({
+  id: z.string(),
+  mailbox: z.string(),
+  sizeBytes: z.number().int().positive(),
+  headersBase64: z.string().describe('Exact bytes of the IMAP HEADER section in Base64'),
+});
+
 /** Structured result for `get_email_status`. */
 export const emailStatusOutputSchema = z.object({
   id: z.string(),

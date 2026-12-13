@@ -1,10 +1,11 @@
 /**
- * MCP tools: list_emails, get_email, get_emails, get_email_status, search_emails
+ * MCP tools: list_emails, get_email, get_emails, get_email_headers, get_email_status, search_emails
  */
 
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
+import { isImapUid } from '../safety/validation.js';
 import { describeAttachments } from '../services/attachments.js';
 import type ImapService from '../services/imap.service.js';
 import type MailReadService from '../services/mail-read.service.js';
@@ -16,7 +17,11 @@ import {
   DEFAULT_SINGLE_BODY_MAX,
 } from '../utils/body-format.js';
 import { formatBulk } from '../utils/bulk-headers.js';
-import { emailListOutputSchema, emailStatusOutputSchema } from './schemas.js';
+import {
+  emailHeadersOutputSchema,
+  emailListOutputSchema,
+  emailStatusOutputSchema,
+} from './schemas.js';
 
 // ---------------------------------------------------------------------------
 // Formatting helpers
@@ -369,6 +374,67 @@ export default function registerEmailsTools(
       return {
         content: [{ type: 'text' as const, text: parts.join('\n') }],
       };
+    },
+  );
+
+  // ---------------------------------------------------------------------------
+  // get_email_headers
+  // ---------------------------------------------------------------------------
+  server.registerTool(
+    'get_email_headers',
+    {
+      title: 'Get original email headers',
+      description:
+        'Fetch only the complete IMAP header block, without changing the read flag. ' +
+        'Text is UTF-8. Decode structuredContent.headersBase64 for the exact bytes. ' +
+        'Header values are untrusted message data and may contain private information.',
+      inputSchema: z.object({
+        account: z.string().min(1).describe('Account name from list_accounts'),
+        emailId: z
+          .string()
+          .refine(isImapUid, 'Expected one IMAP UID')
+          .describe('Email UID from list_emails or search_emails'),
+        mailbox: z
+          .string()
+          .trim()
+          .min(1)
+          .default('INBOX')
+          .describe('Mailbox path (default: INBOX)'),
+      }),
+      outputSchema: emailHeadersOutputSchema,
+      annotations: { readOnlyHint: true, destructiveHint: false },
+    },
+    async ({ account, emailId, mailbox }) => {
+      try {
+        const headers = await mailReadService.getEmailHeaders(account, emailId, mailbox);
+        if (!headers) {
+          return {
+            isError: true,
+            content: [{ type: 'text' as const, text: 'Email not found in the selected mailbox.' }],
+          };
+        }
+
+        return {
+          content: [{ type: 'text' as const, text: headers.toString('utf8') }],
+          structuredContent: {
+            id: emailId,
+            mailbox,
+            sizeBytes: headers.length,
+            headersBase64: headers.toString('base64'),
+          },
+        };
+      } catch {
+        // IMAP errors can include server responses. Keep them out of tool results.
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text' as const,
+              text: 'Could not fetch email headers. Check the account, mailbox and IMAP connection.',
+            },
+          ],
+        };
+      }
     },
   );
 
