@@ -10,6 +10,7 @@ function createImapStub() {
   return {
     listEmails: vi.fn().mockResolvedValue(emptyPage),
     getEmail: vi.fn().mockResolvedValue({ id: '7', subject: 'hi' }),
+    getEmailHeaders: vi.fn(),
     getEmailFlags: vi.fn().mockResolvedValue({ seen: true }),
     searchEmails: vi.fn().mockResolvedValue(emptyPage),
     getThread: vi
@@ -335,6 +336,16 @@ describe('MailReadService (cached reads)', () => {
     await service.listEmails('work', { mailbox: 'INBOX' });
 
     expect(engine.syncMailbox).toHaveBeenCalledExactlyOnceWith('work', 'INBOX');
+  });
+
+  it('fetches original headers live even for a mirrored message', async () => {
+    const { imap, service } = createCachedSetup();
+    const headers = Buffer.from('X-Original: test\r\n\r\n');
+    imap.getEmailHeaders.mockResolvedValue(headers);
+
+    expect(await service.getEmailHeaders('work', '1')).toBe(headers);
+    expect(imap.getEmailHeaders).toHaveBeenCalledExactlyOnceWith('work', '1', 'INBOX');
+    expect(imap.getEmail).not.toHaveBeenCalled();
   });
 
   it('serves email flags from the mirror', async () => {

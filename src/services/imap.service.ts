@@ -16,6 +16,7 @@ import {
   writeDownloadFileAtomic,
 } from '../safety/attachment-download.js';
 import {
+  isImapUid,
   safeAttachmentFilename,
   sanitizeMailboxName,
   sanitizeSearchQuery,
@@ -729,6 +730,32 @@ export default class ImapService {
   // -------------------------------------------------------------------------
   // Get single email
   // -------------------------------------------------------------------------
+
+  /** Return the server's literal HEADER section, including folding and repeated fields. */
+  async getEmailHeaders(
+    accountName: string,
+    emailId: string,
+    mailbox = 'INBOX',
+  ): Promise<Buffer | null> {
+    // IMAP also accepts ranges and wildcards. This operation must address exactly one UID.
+    if (!isImapUid(emailId)) {
+      throw new Error('Expected a single positive 32-bit IMAP UID');
+    }
+
+    const client = await this.connections.getImapClient(accountName);
+    const lock = await ImapService.lockMailbox(client, mailbox);
+    try {
+      // ImapFlow emits BODY.PEEK[HEADER]. Never fall back to a full source fetch.
+      const message = await client.fetchOne(emailId, { headers: true }, { uid: true });
+      if (!message) return null;
+      if (!Buffer.isBuffer(message.headers) || message.headers.length === 0) {
+        throw new Error('IMAP server omitted the header block');
+      }
+      return message.headers;
+    } finally {
+      lock.release();
+    }
+  }
 
   async getEmail(accountName: string, emailId: string, mailbox = 'INBOX'): Promise<Email> {
     const client = await this.connections.getImapClient(accountName);

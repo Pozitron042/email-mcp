@@ -66,6 +66,11 @@ export function safeAttachmentFilename(name: string): string {
   return cleaned.slice(0, MAX_ATTACHMENT_NAME_CHARS);
 }
 
+/* A UID is a non-zero unsigned 32-bit decimal, never a sequence set. */
+export function isImapUid(value: string): boolean {
+  return /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 0xffffffff;
+}
+
 /**
  * Validate and sanitize an IMAP mailbox name.
  * Rejects names containing IMAP wildcard characters (`*`, `%`) or empty strings.

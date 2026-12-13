@@ -424,6 +424,53 @@ describe('ImapService', () => {
     });
   });
 
+  describe('getEmailHeaders', () => {
+    it('fetches only the HEADER section by UID and preserves every byte', async () => {
+      const headers = Buffer.from(
+        'Received: a\r\nReceived: b\r\n\tmore\r\nX-Byte: \xff\r\n\r\n',
+        'latin1',
+      );
+      client.fetchOne.mockResolvedValue({ headers });
+
+      expect(await service.getEmailHeaders('test', '42', ' Archive ')).toEqual(headers);
+      expect(client.getMailboxLock).toHaveBeenCalledExactlyOnceWith('Archive');
+      expect(client.fetchOne).toHaveBeenCalledExactlyOnceWith(
+        '42',
+        { headers: true },
+        { uid: true },
+      );
+      expect(client.download).not.toHaveBeenCalled();
+      expect(client._releaseFn).toHaveBeenCalledOnce();
+    });
+
+    it.each(['0', '-1', '1:2', '1,2', '*', '12abc', '4294967296'])(
+      'rejects invalid UID %s before contacting IMAP',
+      async (id) => {
+        await expect(service.getEmailHeaders('test', id)).rejects.toThrow('UID');
+        expect(connections.getImapClient).not.toHaveBeenCalled();
+      },
+    );
+
+    it('returns null for a missing message and releases INBOX', async () => {
+      client.fetchOne.mockResolvedValue(false);
+      expect(await service.getEmailHeaders('test', '4294967295')).toBeNull();
+      expect(client.getMailboxLock).toHaveBeenCalledWith('INBOX');
+      expect(client._releaseFn).toHaveBeenCalledOnce();
+    });
+
+    it('fails closed when the server omits the header block', async () => {
+      client.fetchOne.mockResolvedValue({ uid: 42 });
+      await expect(service.getEmailHeaders('test', '42')).rejects.toThrow('header block');
+      expect(client._releaseFn).toHaveBeenCalledOnce();
+    });
+
+    it('releases the mailbox on a connection failure', async () => {
+      client.fetchOne.mockRejectedValue(new Error('connection lost'));
+      await expect(service.getEmailHeaders('test', '42')).rejects.toThrow('connection lost');
+      expect(client._releaseFn).toHaveBeenCalledOnce();
+    });
+  });
+
   // -----------------------------------------------------------------------
   // getEmail — body part selection
   // -----------------------------------------------------------------------

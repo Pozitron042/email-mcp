@@ -389,6 +389,11 @@ export default class MailReadService {
     }
   }
 
+  /** The mirror stores parsed fields and cannot reproduce the original header bytes. */
+  getEmailHeaders(account: string, emailId: string, mailbox = 'INBOX'): Promise<Buffer | null> {
+    return this.imapService.getEmailHeaders(account, emailId, mailbox);
+  }
+
   async getEmailFlags(
     account: string,
     emailId: string,
