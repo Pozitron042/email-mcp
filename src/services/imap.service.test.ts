@@ -167,6 +167,33 @@ describe('ImapService', () => {
         })();
     }
 
+    it('keeps messages with invalid Date headers on a filtered page', async () => {
+      const internalDate = new Date('2026-11-15T12:00:00Z');
+      client.search.mockResolvedValue([1, 2, 3]);
+      client.fetch.mockImplementation(
+        fetchYielding(
+          { uid: 3, envelope: { date: '2026-11-16T12:00:00Z' }, internalDate },
+          { uid: 2, envelope: { date: '{smtp_date}' }, internalDate },
+          { uid: 1, envelope: { date: new Date(NaN) }, internalDate: new Date(NaN) },
+        ),
+      );
+
+      const result = await service.listEmails('test', {
+        mailbox: 'INBOX',
+        before: '2026-11-17T23:32:17Z',
+        page: 1,
+        pageSize: 100,
+        preview: false,
+      });
+
+      expect(result.total).toBe(3);
+      expect(result.items.map(({ id, date }) => [id, date])).toEqual([
+        ['3', '2026-11-16T12:00:00.000Z'],
+        ['2', internalDate.toISOString()],
+        ['1', ''],
+      ]);
+    });
+
     it('uses the UID as the email id', async () => {
       client.search.mockResolvedValue([77]);
       client.fetch.mockImplementation(

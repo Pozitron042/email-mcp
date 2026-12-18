@@ -28,7 +28,7 @@ import type SyncEngine from '../cache/sync-engine.js';
 import type { Email, EmailMeta, PaginatedResult } from '../types/index.js';
 import { stripHtml } from '../utils/html.js';
 import type ImapService from './imap.service.js';
-import { messageToEmailMeta, parseAddresses } from './imap.service.js';
+import { emailDateIso, messageToEmailMeta, parseAddresses } from './imap.service.js';
 import { extractAttachments } from './mime-structure.js';
 
 // ---------------------------------------------------------------------------
@@ -97,6 +97,7 @@ function toEmailMeta(msg: CachedMessage): EmailMeta {
   const meta = messageToEmailMeta({
     uid: msg.uid,
     envelope: msg.envelope,
+    internalDate: msg.internalDate,
     flags: msg.flags,
     bodyStructure: msg.bodyStructure,
   });
@@ -418,7 +419,7 @@ export default class MailReadService {
             labels: msg.flags.filter((f) => !f.startsWith('\\')),
             subject: msg.subject ?? '(no subject)',
             from: msg.fromText ?? '',
-            date: envelope.date ? new Date(envelope.date).toISOString() : '',
+            date: emailDateIso(envelope.date, msg.internalDate),
           };
         }
       } catch {

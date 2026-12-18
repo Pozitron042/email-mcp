@@ -133,6 +133,16 @@ async function fetchNestedPreviews(
   }
 }
 
+export function emailDateIso(header: unknown, internal: unknown): string {
+  for (const value of [header, internal]) {
+    if (value instanceof Date || typeof value === 'string' || typeof value === 'number') {
+      const date = new Date(value);
+      if (Number.isFinite(date.getTime())) return date.toISOString();
+    }
+  }
+  return '';
+}
+
 /**
  * Map a raw ImapFlow fetch result to `EmailMeta`.
  *
@@ -162,9 +172,7 @@ export function messageToEmailMeta(msg: Record<string, unknown>): EmailMeta {
     subject: (envelope.subject as string) ?? '(no subject)',
     from: parseAddress((envelope.from as Record<string, string>[])?.[0]),
     to: parseAddresses(envelope.to as Record<string, string>[]),
-    date: envelope.date
-      ? new Date(envelope.date as string).toISOString()
-      : new Date().toISOString(),
+    date: emailDateIso(envelope.date, msg.internalDate),
     seen: flags.has('\\Seen'),
     flagged: flags.has('\\Flagged'),
     answered: flags.has('\\Answered'),
@@ -690,6 +698,7 @@ export default class ImapService {
         {
           uid: true,
           envelope: true,
+          internalDate: true,
           flags: true,
           bodyStructure: true,
           // Targeted field fetch for bulk-mail classification — cheap enough
@@ -713,7 +722,7 @@ export default class ImapService {
       });
 
       // Sort by date descending
-      items.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      items.sort((a, b) => b.date.localeCompare(a.date));
 
       return {
         items,
@@ -769,6 +778,7 @@ export default class ImapService {
         {
           uid: true,
           envelope: true,
+          internalDate: true,
           flags: true,
           bodyStructure: true,
           // Headers only. `source: true` would transfer the whole message,
@@ -813,7 +823,7 @@ export default class ImapService {
     try {
       const msg = await client.fetchOne(
         String(uid),
-        { uid: true, envelope: true, flags: true },
+        { uid: true, envelope: true, internalDate: true, flags: true },
         { uid: true },
       );
 
@@ -840,7 +850,7 @@ export default class ImapService {
         labels,
         subject: (envelope.subject as string) ?? '(no subject)',
         from,
-        date: envelope.date ? new Date(envelope.date as string).toISOString() : '',
+        date: emailDateIso(envelope.date, msg.internalDate),
       };
     } finally {
       lock.release();
@@ -1035,6 +1045,7 @@ export default class ImapService {
         {
           uid: true,
           envelope: true,
+          internalDate: true,
           flags: true,
           bodyStructure: true,
           // Targeted field fetch for bulk-mail classification — cheap enough
@@ -1057,7 +1068,7 @@ export default class ImapService {
         items.push(messageToEmailMeta(msg));
       });
 
-      items.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      items.sort((a, b) => b.date.localeCompare(a.date));
 
       return {
         items,
@@ -2163,6 +2174,7 @@ export default class ImapService {
         {
           uid: true,
           envelope: true,
+          internalDate: true,
           flags: true,
           bodyStructure: true,
           // Headers, not source: a thread caps at 50 messages, and pulling
@@ -2376,6 +2388,7 @@ export default class ImapService {
         {
           uid: true,
           envelope: true,
+          internalDate: true,
           flags: true,
           bodyStructure: true,
         },
@@ -2415,9 +2428,8 @@ export default class ImapService {
         }
 
         // Track daily volume
-        const date = envelope.date ? new Date(envelope.date as string) : new Date();
-        const dayKey = date.toISOString().slice(0, 10);
-        dailyMap.set(dayKey, (dailyMap.get(dayKey) ?? 0) + 1);
+        const dayKey = emailDateIso(envelope.date, msg.internalDate).slice(0, 10);
+        if (dayKey) dailyMap.set(dayKey, (dailyMap.get(dayKey) ?? 0) + 1);
       }
 
       const topSenders: SenderStat[] = Array.from(senderMap.values())
